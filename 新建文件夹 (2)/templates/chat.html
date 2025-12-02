@@ -1,0 +1,1214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OODaiP聊天室 - 在线聊天</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <script src="{{ url_for('static', filename='js/jquery-3.7.1.min.js') }}"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.5.4/socket.io.min.js"></script>
+    
+    <!-- Tailwind CSS 配置 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#FF6B00',
+                        secondary: '#165DFF',
+                        accent: '#9333EA',
+                        neutral: '#F8FAFC',
+                        dark: '#1E293B'
+                    },
+                    fontFamily: {
+                        fun: ['Inter', 'system-ui', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- 自定义样式 -->
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .text-shadow {
+                text-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            }
+            .bg-gradient-fun {
+                background: linear-gradient(135deg, #FF6B00 0%, #165DFF 100%);
+            }
+            .shadow-3d {
+                box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+            }
+            .shadow-3d-hover {
+                box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+            }
+            .transition-all-300 {
+                transition: all 0.3s ease;
+            }
+            .scrollbar-hide {
+                -ms-overflow-style: none;
+                scrollbar-width: none;
+            }
+            .scrollbar-hide::-webkit-scrollbar {
+                display: none;
+            }
+            .rubber-effect {
+                transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            }
+            .rubber-effect:active {
+                transform: scale(0.95);
+            }
+            .message-bubble-right {
+                border-radius: 18px 18px 4px 18px;
+            }
+            .message-bubble-left {
+                border-radius: 18px 18px 18px 4px;
+            }
+            .typing-indicator span {
+                animation: typing 1.4s infinite ease-in-out both;
+            }
+            .typing-indicator span:nth-child(1) {
+                animation-delay: -0.32s;
+            }
+            .typing-indicator span:nth-child(2) {
+                animation-delay: -0.16s;
+            }
+            @keyframes typing {
+                0%, 60%, 100% {
+                    transform: scale(1);
+                    opacity: 0.6;
+                }
+                30% {
+                    transform: scale(1.2);
+                    opacity: 1;
+                }
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen overflow-hidden">
+    <div class="flex h-screen max-w-7xl mx-auto">
+        <!-- 侧边栏 - 桌面端 -->
+        <aside id="sidebar" class="hidden md:flex md:flex-col w-64 bg-white border-r border-gray-200 shadow-sm">
+            <!-- 侧边栏头部 -->
+            <div class="p-4 bg-gradient-fun">
+                <h1 class="text-xl font-bold text-white text-shadow flex items-center">
+                    <i class="fa fa-comments mr-2"></i>OODaiP聊天室
+                </h1>
+            </div>
+            
+            <!-- 房间列表区域 -->
+            <div class="flex-1 overflow-y-auto scrollbar-hide p-2">
+                <div class="mb-2">
+                    <div class="flex items-center justify-between mb-2">
+                        <h2 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">房间列表</h2>
+                        <button id="create-room-btn" class="text-primary hover:text-primary/80 transition-all-300">
+                            <i class="fa fa-plus-circle"></i>
+                        </button>
+                    </div>
+                    <div id="room-list" class="space-y-1">
+                        <!-- 房间列表将通过JavaScript动态生成 -->
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 用户信息区域 -->
+            <div class="p-4 border-t border-gray-200">
+                <div class="flex items-center">
+                    <div class="w-10 h-10 rounded-full bg-primary flex items-center justify-center text-white font-medium">
+                        {{ nickname[0] }}
+                    </div>
+                    <div class="ml-3 flex-1">
+                        <p class="font-medium text-sm truncate">{{ nickname }}</p>
+                        <div class="flex items-center">
+                            <span class="w-2 h-2 bg-green-500 rounded-full mr-1"></span>
+                            <span class="text-xs text-gray-500">在线</span>
+                        </div>
+                    </div>
+                    <button id="logout-btn" class="text-gray-500 hover:text-red-500 transition-all-300">
+                        <i class="fa fa-sign-out"></i>
+                    </button>
+                </div>
+            </div>
+        </aside>
+        
+        <!-- 主要内容区域 -->
+        <main class="flex-1 flex flex-col">
+            <!-- 聊天头部 -->
+            <header class="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-4 md:px-6">
+                <!-- 移动端菜单按钮 -->
+                <button id="mobile-menu-btn" class="md:hidden text-gray-500 hover:text-gray-700">
+                    <i class="fa fa-bars text-xl"></i>
+                </button>
+                
+                <!-- 当前房间信息 -->
+                <div id="current-room-info" class="flex items-center">
+                    <h2 id="current-room-name" class="font-semibold text-gray-800">请选择一个房间</h2>
+                    <span id="online-count" class="ml-2 text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded-full">
+                        0 人在线
+                    </span>
+                </div>
+                
+                <!-- 操作按钮 -->
+                <div class="flex items-center space-x-4">
+                    <button id="show-members-btn" class="text-gray-500 hover:text-gray-700 transition-all-300">
+                        <i class="fa fa-users"></i>
+                    </button>
+                    <button id="settings-btn" class="text-gray-500 hover:text-gray-700 transition-all-300">
+                        <i class="fa fa-cog"></i>
+                    </button>
+                </div>
+            </header>
+            
+            <!-- 聊天消息区域 -->
+            <div id="chat-messages" class="flex-1 overflow-y-auto bg-gray-50 p-4 space-y-4">
+                <!-- 欢迎消息 -->
+                <div class="text-center">
+                    <span class="bg-gray-200 text-gray-600 text-xs px-3 py-1 rounded-full">
+                        欢迎来到OODaiP聊天室，选择一个房间开始聊天吧！
+                    </span>
+                </div>
+                
+                <!-- 聊天消息将通过JavaScript动态生成 -->
+            </div>
+            
+            <!-- 正在输入提示 -->
+            <div id="typing-indicator" class="hidden px-4 py-2 bg-white border-t border-gray-100">
+                <div class="flex items-center">
+                    <span id="typing-user" class="text-sm text-gray-500 mr-2"></span>
+                    <div class="flex space-x-1">
+                        <span class="w-2 h-2 bg-gray-400 rounded-full"></span>
+                        <span class="w-2 h-2 bg-gray-400 rounded-full"></span>
+                        <span class="w-2 h-2 bg-gray-400 rounded-full"></span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 聊天输入区域 -->
+            <div id="chat-input-container" class="bg-white border-t border-gray-200 p-3 md:p-4">
+                <!-- 消息输入区域 -->
+                <div class="bg-white px-4 py-3 flex items-end space-x-3 border-t border-gray-200">
+                    <!-- 快捷命令按钮 -->
+                    <div class="flex space-x-2">
+                        <button class="px-3 py-1 bg-gray-100 hover:bg-primary/20 text-gray-700 hover:text-primary rounded-full text-sm transition-all-300" onclick="$('#message-input').val($('#message-input').val()+'@成小理');$('#message-input').focus();">
+                            @成小理
+                        </button>
+                        <button class="px-3 py-1 bg-gray-100 hover:bg-primary/20 text-gray-700 hover:text-primary rounded-full text-sm transition-all-300" onclick="$('#message-input').val($('#message-input').val()+'@电影');$('#message-input').focus();">
+                            @电影
+                        </button>
+                        <button class="px-3 py-1 bg-gray-100 hover:bg-primary/20 text-gray-700 hover:text-primary rounded-full text-sm transition-all-300" onclick="$('#message-input').val($('#message-input').val()+'@音乐');$('#message-input').focus();">
+                            @音乐
+                        </button>
+                        <button class="px-3 py-1 bg-gray-100 hover:bg-primary/20 text-gray-700 hover:text-primary rounded-full text-sm transition-all-300" onclick="$('#message-input').val($('#message-input').val()+'@天气');$('#message-input').focus();">
+                            @天气
+                        </button>
+                        <button class="px-3 py-1 bg-gray-100 hover:bg-primary/20 text-gray-700 hover:text-primary rounded-full text-sm transition-all-300" onclick="$('#message-input').val($('#message-input').val()+'@新闻');$('#message-input').focus();">
+                            @新闻
+                        </button>
+                    </div>
+                    
+                    <!-- 输入框 -->
+                    <div class="flex-1 relative">
+                        <textarea 
+                            id="message-input" 
+                            class="w-full px-4 py-2 border border-gray-300 rounded-full focus:ring-2 focus:ring-primary focus:border-primary outline-none resize-none transition-all-300" 
+                            rows="1" 
+                            placeholder="输入消息..."
+                        ></textarea>
+                    </div>
+                    
+                    <!-- 发送按钮 -->
+                    <button 
+                        id="send-btn" 
+                        class="bg-primary hover:bg-primary/90 text-white rounded-full w-10 h-10 flex items-center justify-center transition-all-300 shadow-3d-hover disabled:opacity-50 disabled:cursor-not-allowed rubber-effect"
+                        disabled
+                    >
+                        <i class="fa fa-paper-plane"></i>
+                    </button>
+                </div>
+            </div>
+        </main>
+        
+        <!-- 成员列表侧边栏 -->
+        <aside id="members-sidebar" class="hidden lg:block w-64 bg-white border-l border-gray-200 shadow-sm">
+            <!-- 成员列表头部 -->
+            <div class="p-4 border-b border-gray-200">
+                <div class="flex items-center justify-between">
+                    <h2 class="font-semibold text-gray-800">房间成员</h2>
+                    <button id="close-members-btn" class="lg:hidden text-gray-500 hover:text-gray-700">
+                        <i class="fa fa-times"></i>
+                    </button>
+                </div>
+                
+                <!-- 成员搜索 -->
+                <div class="mt-3 relative">
+                    <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
+                        <i class="fa fa-search"></i>
+                    </span>
+                    <input 
+                        type="text" 
+                        placeholder="搜索成员..." 
+                        class="w-full pl-10 pr-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-1 focus:ring-primary focus:border-primary outline-none"
+                    >
+                </div>
+            </div>
+            
+            <!-- 成员列表 -->
+            <div class="overflow-y-auto scrollbar-hide">
+                <!-- 管理员 -->
+                <div class="p-2 border-b border-gray-200">
+                    <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-1">管理员</h3>
+                    <div class="space-y-1">
+                        <div class="flex items-center p-2 hover:bg-gray-50 rounded-lg transition-all-300">
+                            <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-xs font-medium">
+                                O
+                            </div>
+                            <div class="ml-2 flex-1">
+                                <p class="text-sm font-medium">系统管理员</p>
+                            </div>
+                            <span class="w-2 h-2 bg-green-500 rounded-full"></span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 普通成员 -->
+                <div class="p-2">
+                    <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-1">成员</h3>
+                    <div id="members-list" class="space-y-1">
+                        <!-- 成员列表将通过JavaScript动态生成 -->
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </div>
+    
+    <!-- 创建房间弹窗 -->
+    <div id="create-room-modal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 hidden">
+        <div class="bg-white rounded-xl shadow-3d w-full max-w-md mx-4 transform transition-all-300 scale-95 opacity-0" id="modal-content">
+            <div class="p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-xl font-bold text-gray-800">创建新房间</h2>
+                    <button id="close-modal-btn" class="text-gray-500 hover:text-gray-700">
+                        <i class="fa fa-times"></i>
+                    </button>
+                </div>
+                
+                <form id="create-room-form" class="space-y-4">
+                    <div>
+                        <label for="room-name" class="block text-sm font-medium text-gray-700 mb-1">房间名称</label>
+                        <input 
+                            type="text" 
+                            id="room-name" 
+                            required
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all-300"
+                            placeholder="请输入房间名称"
+                        >
+                    </div>
+                    
+                    <div>
+                        <label for="room-description" class="block text-sm font-medium text-gray-700 mb-1">房间描述</label>
+                        <textarea 
+                            id="room-description" 
+                            rows="3"
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all-300"
+                            placeholder="请输入房间描述（选填）"
+                        ></textarea>
+                    </div>
+                    
+                    <div class="flex items-center space-x-2">
+                        <input type="checkbox" id="room-password" class="rounded text-primary focus:ring-primary">
+                        <label for="room-password" class="text-sm text-gray-700">设置密码</label>
+                    </div>
+                    
+                    <div id="password-field" class="hidden">
+                        <input 
+                            type="password" 
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all-300"
+                            placeholder="请输入房间密码"
+                        >
+                    </div>
+                    
+                    <div class="flex space-x-2 pt-2">
+                        <button type="button" id="cancel-create-btn" class="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-all-300">
+                            取消
+                        </button>
+                        <button type="submit" class="flex-1 px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-lg transition-all-300 shadow-3d-hover">
+                            创建
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <!-- WebSocket连接状态提示 -->
+    <div id="connection-status" class="fixed bottom-4 right-4 px-4 py-2 rounded-lg bg-red-500 text-white text-sm shadow-3d z-40 hidden">
+        <i class="fa fa-exclamation-circle mr-2"></i>
+        <span>连接已断开</span>
+    </div>
+    
+    <!-- 聊天逻辑 -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // 全局变量
+            let socket = null;
+            let currentRoom = null;
+            let typingTimer = null;
+            let isTyping = false;
+            const nickname = '{{ nickname }}';
+            const avatarColor = '{{ session.get("avatar_color", "primary") }}';
+            
+            // DOM元素
+            const sidebar = document.getElementById('sidebar');
+            const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+            const chatMessages = document.getElementById('chat-messages');
+            const messageInput = document.getElementById('message-input');
+            const sendBtn = document.getElementById('send-btn');
+            const roomList = document.getElementById('room-list');
+            const currentRoomName = document.getElementById('current-room-name');
+            const onlineCount = document.getElementById('online-count');
+            const typingIndicator = document.getElementById('typing-indicator');
+            const typingUser = document.getElementById('typing-user');
+            const createRoomBtn = document.getElementById('create-room-btn');
+            const createRoomModal = document.getElementById('create-room-modal');
+            const modalContent = document.getElementById('modal-content');
+            const closeModalBtn = document.getElementById('close-modal-btn');
+            const cancelCreateBtn = document.getElementById('cancel-create-btn');
+            const createRoomForm = document.getElementById('create-room-form');
+            const logoutBtn = document.getElementById('logout-btn');
+            const showMembersBtn = document.getElementById('show-members-btn');
+            const membersSidebar = document.getElementById('members-sidebar');
+            const closeMembersBtn = document.getElementById('close-members-btn');
+            const membersList = document.getElementById('members-list');
+            const connectionStatus = document.getElementById('connection-status');
+            const roomPasswordCheckbox = document.getElementById('room-password');
+            const passwordField = document.getElementById('password-field');
+            
+            // 初始化
+            init();
+            
+            // 初始化函数
+            function init() {
+                // 加载房间列表
+                loadRooms();
+                
+                // 连接WebSocket
+                connectWebSocket();
+                
+                // 绑定事件
+                bindEvents();
+            }
+            
+            // 加载房间列表
+            async function loadRooms() {
+                try {
+                    const response = await fetch('/api/rooms');
+                    const rooms = await response.json();
+                    
+                    roomList.innerHTML = '';
+                    rooms.forEach(room => {
+                        const roomElement = document.createElement('div');
+                        roomElement.className = 'py-2 px-3 rounded-lg hover:bg-gray-100 cursor-pointer transition-all-300 flex items-center justify-between';
+                        roomElement.dataset.roomName = room.name;
+                        
+                        roomElement.innerHTML = `
+                            <div class="flex-1">
+                                <p class="font-medium text-sm truncate">${room.name}</p>
+                                <p class="text-xs text-gray-500 truncate">${room.description}</p>
+                            </div>
+                            <span class="bg-gray-100 text-gray-600 text-xs px-2 py-0.5 rounded-full">
+                                ${room.member_count}
+                            </span>
+                        `;
+                        
+                        roomElement.addEventListener('click', function() {
+                            joinRoom(room.name);
+                            // 高亮选中的房间
+                            document.querySelectorAll('#room-list > div').forEach(el => {
+                                el.classList.remove('bg-primary/10');
+                                el.classList.add('hover:bg-gray-100');
+                            });
+                            roomElement.classList.add('bg-primary/10');
+                            roomElement.classList.remove('hover:bg-gray-100');
+                        });
+                        
+                        roomList.appendChild(roomElement);
+                    });
+                } catch (error) {
+                    console.error('加载房间列表失败:', error);
+                }
+            }
+            
+            // 连接WebSocket
+            function connectWebSocket() {
+                // Socket.IO会自动处理连接URL，无需手动构造ws://
+                socket = io();
+                
+                // WebSocket事件处理
+                socket.on('connect', function() {
+                    console.log('WebSocket连接成功');
+                    connectionStatus.classList.add('hidden');
+                });
+                
+                socket.on('connect_error', function(error) {
+                    console.error('WebSocket连接失败:', error);
+                    showConnectionStatus('连接失败，请刷新页面重试', 'error');
+                });
+                
+                socket.on('disconnect', function() {
+                    console.log('WebSocket连接断开');
+                    showConnectionStatus('连接已断开', 'error');
+                });
+                
+                socket.on('connect_success', function(data) {
+                    console.log('连接成功:', data.message);
+                });
+                
+                socket.on('join_room_success', function(data) {
+                    console.log('加入房间成功:', data.message);
+                    currentRoomName.textContent = data.room_name;
+                    chatMessages.innerHTML = '';
+                    addSystemMessage(`欢迎来到 ${data.room_name}！`);
+                    // 加载房间成员
+                    loadRoomMembers(data.room_name);
+                    showToast(`欢迎来到 ${data.room_name}`, 'success');
+                });
+                
+                socket.on('new_message', function(message) {
+                    addMessage(message);
+                });
+                
+                // 监听AI消息接收事件
+                socket.on('receive_message', function(message) {
+                    addMessage(message);
+                });
+                
+                socket.on('system_message', function(message) {
+                    addSystemMessage(message.content);
+                });
+                
+                socket.on('user_typing', function(data) {
+                    updateTypingIndicator(data);
+                });
+                
+                socket.on('user_joined', function(data) {
+                    onlineCount.textContent = `${data.member_count} 人在线`;
+                    if (currentRoom === data.room) {
+                        addSystemMessage(`用户 ${data.nickname} 加入了房间`);
+                        // 更新成员列表
+                        loadRoomMembers(data.room);
+                    }
+                });
+                
+                socket.on('user_left', function(data) {
+                    onlineCount.textContent = `${data.member_count} 人在线`;
+                    if (currentRoom === data.room) {
+                        addSystemMessage(`用户 ${data.nickname} 离开了房间`);
+                        loadRoomMembers(data.room);
+                    }
+                });
+                
+                socket.on('room_members', function(data) {
+                    updateMembersList(data.members);
+                });
+                
+                socket.on('create_room_result', function(data) {
+                    if (data.success) {
+                        hideModal();
+                        loadRooms();
+                        showToast('房间创建成功');
+                    } else {
+                        showToast(data.message, 'error');
+                    }
+                });
+                
+                socket.on('new_room_created', function(room) {
+                    loadRooms();
+                });
+                
+                // 监听AI流式响应开始事件
+                socket.on('start_ai_stream', function(data) {
+                    console.log('开始AI流式响应:', data);
+                    // 建立SSE连接获取AI回复
+                    connectToAIStream(data.prompt, data.room, data.message_id);
+                });
+                
+                // 处理AI流式回复
+                function connectToAIStream(prompt, room, messageId) {
+                    // 创建SSE连接
+                    const eventSource = new EventSource(`/ai_chat_stream?prompt=${encodeURIComponent(prompt)}&room=${encodeURIComponent(room)}`);
+                    
+                    eventSource.onmessage = function(event) {
+                        try {
+                            const data = JSON.parse(event.data);
+                            
+                            if (data.done) {
+                                // 回复完成，关闭连接
+                                eventSource.close();
+                                // 更新消息为非输入中状态
+                                updateAIMessage(messageId, null, false);
+                            } else if (data.content) {
+                                // 更新AI消息内容
+                                updateAIMessage(messageId, data.content);
+                            }
+                        } catch (error) {
+                            console.error('解析AI响应错误:', error);
+                        }
+                    };
+                    
+                    eventSource.onerror = function(error) {
+                        console.error('SSE连接错误:', error);
+                        eventSource.close();
+                        // 更新消息为错误状态
+                        updateAIMessage(messageId, '抱歉，AI响应出错。请稍后再试。', false);
+                    };
+                }
+                
+                // 更新AI消息内容
+                function updateAIMessage(messageId, content, isTyping = true) {
+                    const messageElement = document.querySelector(`[data-message-id="${messageId}"]`);
+                    if (messageElement) {
+                        if (content !== null) {
+                            const contentElement = messageElement.querySelector('.message-content');
+                            if (contentElement) {
+                                contentElement.textContent = contentElement.textContent + content;
+                                // 将文本中的换行符转换为<br>
+                                contentElement.innerHTML = contentElement.textContent.replace(/\n/g, '<br>');
+                            }
+                        }
+                        
+                        if (!isTyping) {
+                            // 移除输入指示器
+                            const typingIndicator = messageElement.querySelector('.typing-indicator');
+                            if (typingIndicator) {
+                                typingIndicator.remove();
+                            }
+                        }
+                        
+                        // 滚动到底部
+                        scrollToBottom();
+                    }
+                }
+            }
+            
+            // 绑定事件
+            function bindEvents() {
+                // 移动端菜单切换
+                mobileMenuBtn.addEventListener('click', function() {
+                    sidebar.classList.toggle('hidden');
+                    sidebar.classList.toggle('flex');
+                    sidebar.classList.toggle('fixed');
+                    sidebar.classList.toggle('inset-0');
+                    sidebar.classList.toggle('z-40');
+                });
+                
+                // 消息输入
+                messageInput.addEventListener('input', function() {
+                    const trimmedValue = messageInput.value.trim();
+                    sendBtn.disabled = trimmedValue === '';
+                    
+                    // 处理输入状态
+                    if (currentRoom) {
+                        handleTyping();
+                    }
+                });
+                
+                // 调整输入框高度
+                messageInput.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        sendMessage();
+                    }
+                    
+                    // 自动调整高度
+                    setTimeout(() => {
+                        messageInput.style.height = 'auto';
+                        messageInput.style.height = Math.min(messageInput.scrollHeight, 100) + 'px';
+                    }, 0);
+                });
+                
+                // 发送消息
+                sendBtn.addEventListener('click', sendMessage);
+                
+                // 创建房间
+                createRoomBtn.addEventListener('click', showModal);
+                closeModalBtn.addEventListener('click', hideModal);
+                cancelCreateBtn.addEventListener('click', hideModal);
+                
+                createRoomForm.addEventListener('submit', function(e) {
+                    e.preventDefault();
+                    createRoom();
+                });
+                
+                // 密码复选框
+                roomPasswordCheckbox.addEventListener('change', function() {
+                    passwordField.classList.toggle('hidden', !this.checked);
+                });
+                
+                // 退出登录
+                logoutBtn.addEventListener('click', function() {
+                    if (confirm('确定要退出登录吗？')) {
+                        logout();
+                    }
+                });
+                
+                // 成员列表切换
+                showMembersBtn.addEventListener('click', function() {
+                    membersSidebar.classList.toggle('hidden');
+                    membersSidebar.classList.toggle('block');
+                    membersSidebar.classList.toggle('fixed');
+                    membersSidebar.classList.toggle('inset-y-0');
+                    membersSidebar.classList.toggle('right-0');
+                    membersSidebar.classList.toggle('z-40');
+                });
+                
+                closeMembersBtn.addEventListener('click', function() {
+                    membersSidebar.classList.add('hidden');
+                    membersSidebar.classList.remove('block', 'fixed', 'inset-y-0', 'right-0', 'z-40');
+                });
+                
+                // 点击模态框背景关闭
+                createRoomModal.addEventListener('click', function(e) {
+                    if (e.target === createRoomModal) {
+                        hideModal();
+                    }
+                });
+            }
+            
+            // 加入房间
+            function joinRoom(roomName) {
+                console.log('尝试加入房间:', roomName);
+                if (currentRoom === roomName) {
+                    console.log('已经在房间内:', roomName);
+                    return;
+                }
+                
+                // 先离开当前房间
+                if (currentRoom) {
+                    console.log('离开当前房间:', currentRoom);
+                    socket.emit('leave_room', { room_name: currentRoom });
+                }
+                
+                currentRoom = roomName;
+                console.log('设置当前房间为:', currentRoom);
+                socket.emit('join_room', { room_name: roomName });
+                
+                // 在移动端隐藏侧边栏
+                if (window.innerWidth < 768) {
+                    sidebar.classList.add('hidden');
+                    sidebar.classList.remove('flex', 'fixed', 'inset-0', 'z-40');
+                }
+            }
+            
+            // 发送消息
+            function sendMessage() {
+                const content = messageInput.value.trim();
+                console.log('尝试发送消息:', content, '当前房间:', currentRoom);
+                
+                if (!content) {
+                    console.log('消息内容为空');
+                    return;
+                }
+                
+                if (!currentRoom) {
+                    console.log('没有选择房间');
+                    showToast('请先选择一个房间', 'error');
+                    return;
+                }
+                
+                // 检查是否包含@成小理标记
+                if (content.includes('@成小理') || content.includes('@chengxiaoli')) {
+                    console.log('检测到@成小理消息，发送到服务器处理');
+                }
+                
+                // 检查是否包含@电影标记，格式为"@电影 [url]"
+                let isMovieMessage = false;
+                let movieUrl = '';
+                const movieMatch = content.match(/^@电影\s+(.+)$/);
+                if (movieMatch && movieMatch[1]) {
+                    console.log('检测到@电影消息，准备添加iframe');
+                    isMovieMessage = true;
+                    movieUrl = movieMatch[1].trim();
+                }
+                
+                // 统一通过send_message事件发送给服务器处理，添加电影消息标记
+                socket.emit('send_message', { 
+                    content: content, 
+                    is_movie_message: isMovieMessage,
+                    movie_url: movieUrl 
+                });
+                console.log('消息发送成功');
+                
+                // 清空输入框
+                messageInput.value = '';
+                messageInput.style.height = 'auto';
+                sendBtn.disabled = true;
+                
+                // 取消输入状态
+                if (isTyping) {
+                    socket.emit('typing', { typing: false });
+                    isTyping = false;
+                }
+            }
+            
+            // 处理输入状态
+            function handleTyping() {
+                if (!currentRoom) return;
+                
+                // 取消之前的定时器
+                if (typingTimer) {
+                    clearTimeout(typingTimer);
+                }
+                
+                if (!isTyping && messageInput.value.trim()) {
+                    isTyping = true;
+                    socket.emit('typing', { typing: true });
+                }
+                
+                // 设置新的定时器
+                typingTimer = setTimeout(() => {
+                    if (isTyping) {
+                        isTyping = false;
+                        socket.emit('typing', { typing: false });
+                    }
+                }, 1000);
+            }
+            
+            // 更新输入指示器
+            function updateTypingIndicator(data) {
+                if (!currentRoom) return;
+                
+                if (data.typing) {
+                    typingUser.textContent = data.nickname + ' 正在输入...';
+                    typingIndicator.classList.remove('hidden');
+                    
+                    // 清除之前的定时器
+                    if (window.typingIndicatorTimer) {
+                        clearTimeout(window.typingIndicatorTimer);
+                    }
+                    
+                    // 设置新的定时器
+                    window.typingIndicatorTimer = setTimeout(() => {
+                        typingIndicator.classList.add('hidden');
+                    }, 3000);
+                } else {
+                    typingIndicator.classList.add('hidden');
+                }
+            }
+            
+            // 添加消息
+            function addMessage(message) {
+                const isMe = message.sender === nickname;
+                const isAI = message.is_ai || message.sender === '成小理';
+                const isMovieMessage = message.is_movie_message;
+                const movieUrl = message.movie_url;
+                const isWeatherMessage = message.is_weather_message;
+                const isMusicMessage = message.is_music_message;
+                const musicInfo = message.music_info;
+                const isNewsMessage = message.is_news_message;
+                const newsList = message.news_list;
+                
+                const messageElement = document.createElement('div');
+                messageElement.className = isMe ? 'flex justify-end' : 'flex';
+                
+                // 如果是AI消息且有message_id，添加data属性以便后续更新
+                if (isAI && message.message_id) {
+                    messageElement.setAttribute('data-message-id', message.message_id);
+                }
+                
+                // 处理音乐消息，使用特殊样式和播放器
+                if (isMusicMessage && musicInfo) {
+                    messageElement.className = 'flex justify-center my-3';
+                    messageElement.innerHTML = `
+                        <div class="max-w-[80%] bg-gradient-to-r from-purple-50 to-indigo-50 border border-purple-100 rounded-xl p-4 shadow-sm">
+                            <div class="flex items-center justify-between mb-3">
+                                <div class="flex items-center">
+                                    <span class="text-sm font-semibold text-purple-800 mr-2">🎵 音乐播放器</span>
+                                    <span class="text-xs text-gray-500">${message.time}</span>
+                                </div>
+                                <span class="text-xs text-gray-500">${message.sender}</span>
+                            </div>
+                            <div class="flex items-center">
+                                <!-- 音乐封面 -->
+                                <div class="w-16 h-16 rounded-lg overflow-hidden mr-3 shadow-md">
+                                    <img src="${musicInfo.cover_url}" alt="${musicInfo.song_name}" class="w-full h-full object-cover" onerror="this.src='https://via.placeholder.com/64x64?text=音乐';">
+                                </div>
+                                <!-- 音乐信息 -->
+                                <div class="flex-1 min-w-0">
+                                    <h4 class="text-gray-900 font-medium truncate">${musicInfo.song_name}</h4>
+                                    <p class="text-sm text-gray-600 truncate">${musicInfo.singer}</p>
+                                    <p class="text-xs text-gray-500">${musicInfo.album}</p>
+                                </div>
+                            </div>
+                            <!-- 音乐播放控制 -->
+                            <div class="mt-3 bg-white p-2 rounded-lg">
+                                <!-- 进度条 -->
+                                <div class="h-1 bg-gray-200 rounded-full mb-2">
+                                    <div class="h-full bg-purple-500 rounded-full w-0" id="progress-${Date.now()}"></div>
+                                </div>
+                                <!-- 控制按钮 -->
+                                <div class="flex items-center justify-between">
+                                    <button class="w-8 h-8 flex items-center justify-center text-purple-600 hover:bg-purple-100 rounded-full transition-colors">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15.536a5 5 0 000-7.072m-2.828 9.9a9 9 0 000-12.728" />
+                                        </svg>
+                                    </button>
+                                    <button class="w-10 h-10 flex items-center justify-center bg-purple-600 text-white rounded-full hover:bg-purple-700 transition-colors">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                                        </svg>
+                                    </button>
+                                    <button class="w-8 h-8 flex items-center justify-center text-purple-600 hover:bg-purple-100 rounded-full transition-colors">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1 1 0 011.22.589l1.296 2.247a1 1 0 01-.22 1.382l-1.003.827c-.293.24-.438.613-.431.992a6.502 6.502 0 010 .257c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.22 1.38l-1.298 2.247a1 1 0 01-1.221.59l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.53 6.53 0 01-.22.128c-.331.183-.581.495-.644.869l-.214 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.53 6.53 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1 1 0 01-1.221-.59L2.89 19.374a1 1 0 01-.22-1.38l1.004-.827c.292-.24.437-.613.43-.992a6.502 6.502 0 010-.257c.007-.378-.138-.75-.43-.99l-1.004-.828a1 1 0 01-.22-1.38l1.297-2.247a1 1 0 011.221-.591l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z" />
+                                        </svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }
+                // 处理新闻消息，使用特殊样式
+                else if (isNewsMessage && newsList) {
+                    messageElement.className = 'flex justify-center my-3';
+                    // 构建新闻列表HTML
+                    let newsHtml = '';
+                    newsList.forEach(news => {
+                        newsHtml += `
+                            <div class="mb-3 last:mb-0 p-3 bg-white rounded-lg border border-gray-100 hover:shadow-md transition-shadow">
+                                <div class="flex items-start">
+                                    <!-- 新闻图片 -->
+                                    <div class="w-20 h-20 rounded overflow-hidden flex-shrink-0 mr-3">
+                                        <img src="${news.image_url}" alt="${news.title}" class="w-full h-full object-cover" onerror="this.src='https://via.placeholder.com/80x80?text=新闻';">
+                                    </div>
+                                    <!-- 新闻内容 -->
+                                    <div class="flex-1 min-w-0">
+                                        <h3 class="text-sm font-semibold text-gray-900 mb-1 line-clamp-2">${news.title}</h3>
+                                        <p class="text-xs text-gray-600 mb-1 line-clamp-2">${news.content}</p>
+                                        <div class="flex items-center justify-between text-xs text-gray-500">
+                                            <span>${news.source}</span>
+                                            <span>${news.publish_time}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                    });
+                    
+                    messageElement.innerHTML = `
+                        <div class="max-w-[90%] bg-gradient-to-r from-red-50 to-orange-50 border border-red-100 rounded-xl p-4 shadow-sm">
+                            <div class="flex items-center justify-between mb-3">
+                                <div class="flex items-center">
+                                    <span class="text-sm font-semibold text-red-800 mr-2">📰 今日新闻摘要</span>
+                                    <span class="text-xs text-gray-500">${message.time}</span>
+                                </div>
+                                <span class="text-xs text-gray-500">${message.sender}</span>
+                            </div>
+                            <div class="news-container space-y-2">
+                                ${newsHtml}
+                            </div>
+                        </div>
+                    `;
+                }
+                // 处理天气消息，使用特殊样式
+                else if (isWeatherMessage) {
+                    messageElement.className = 'flex justify-center my-3';
+                    messageElement.innerHTML = `
+                        <div class="max-w-[80%] bg-gradient-to-r from-blue-50 to-sky-50 border border-blue-100 rounded-xl p-4 shadow-sm">
+                            <div class="flex items-center justify-center mb-2">
+                                <span class="text-sm font-semibold text-blue-800 mr-2">🌤️ 天气信息</span>
+                                <span class="text-xs text-gray-500">${message.time}</span>
+                            </div>
+                            <div class="text-gray-700">
+                                ${escapeHtml(message.content).replace(/\n/g, '<br>')}
+                            </div>
+                        </div>
+                    `;
+                } else if (isMe) {
+                    // 自己的消息
+                    // 处理电影消息，添加iframe
+                    let messageContent = escapeHtml(message.content).replace(/\n/g, '<br>');
+                    if (isMovieMessage && movieUrl) {
+                        // 构建iframe代码，使用解析服务器地址
+                        const iframeSrc = `https://jx.m3u8.tv/jiexi/?url=${encodeURIComponent(movieUrl)}`;
+                        messageContent += `<div style="margin-top: 10px;"><iframe src="${iframeSrc}" width="400" height="400" frameborder="0" allowfullscreen></iframe></div>`;
+                        console.log('已添加电影iframe:', iframeSrc);
+                    }
+                    
+                    messageElement.innerHTML = `
+                        <div class="max-w-[70%]">
+                            <div class="flex items-end justify-end mb-1">
+                                <span class="text-xs text-gray-500 mr-2">${message.time}</span>
+                                <span class="text-xs font-medium text-gray-600">${message.sender}</span>
+                            </div>
+                            <div class="bg-primary text-white p-3 message-bubble-right shadow-sm">
+                                ${messageContent}
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    // 他人或AI的消息
+                    const avatarColor = isAI ? 'blue' : message.avatar_color;
+                    const bubbleColor = isAI ? 'bg-blue-50 border border-blue-200' : 'bg-white';
+                    
+                    // 处理电影消息，添加iframe
+                    let messageContent = escapeHtml(message.content).replace(/\n/g, '<br>');
+                    if (isMovieMessage && movieUrl) {
+                        // 构建iframe代码，使用解析服务器地址
+                        const iframeSrc = `https://jx.m3u8.tv/jiexi/?url=${encodeURIComponent(movieUrl)}`;
+                        messageContent += `<div style="margin-top: 10px;"><iframe src="${iframeSrc}" width="400" height="400" frameborder="0" allowfullscreen></iframe></div>`;
+                        console.log('已添加电影iframe:', iframeSrc);
+                    }
+                    
+                    let typingHtml = '';
+                    if (isAI && message.is_typing) {
+                        typingHtml = `
+                            <div class="typing-indicator flex space-x-1 mt-1">
+                                <span class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 0ms;"></span>
+                                <span class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 150ms;"></span>
+                                <span class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 300ms;"></span>
+                            </div>
+                        `;
+                    }
+                    
+                    messageElement.innerHTML = `
+                        <div class="w-8 h-8 rounded-full bg-${avatarColor} flex items-center justify-center text-white text-xs font-medium mr-2">
+                            ${message.sender[0]}
+                        </div>
+                        <div class="max-w-[70%]">
+                            <div class="flex items-center mb-1">
+                                <span class="text-xs font-medium ${isAI ? 'text-blue-600' : 'text-gray-600'} mr-2">${message.sender}</span>
+                                ${isAI ? '<span class="text-[10px] bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded mr-1">AI</span>' : ''}
+                                <span class="text-xs text-gray-500">${message.time}</span>
+                            </div>
+                            <div class="${bubbleColor} text-gray-800 p-3 message-bubble-left shadow-sm">
+                                <span class="message-content">${messageContent}</span>
+                            </div>
+                            ${typingHtml}
+                        </div>
+                    `;
+                }
+                
+                chatMessages.appendChild(messageElement);
+                scrollToBottom();
+            }
+            
+            // 添加系统消息
+            function addSystemMessage(content) {
+                const messageElement = document.createElement('div');
+                messageElement.className = 'text-center';
+                messageElement.innerHTML = `
+                    <span class="bg-gray-200 text-gray-600 text-xs px-3 py-1 rounded-full">
+                        ${escapeHtml(content)}
+                    </span>
+                `;
+                
+                chatMessages.appendChild(messageElement);
+                scrollToBottom();
+            }
+            
+            // 滚动到底部
+            function scrollToBottom() {
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+            }
+            
+            // 创建房间
+            function createRoom() {
+                const roomName = document.getElementById('room-name').value.trim();
+                const roomDescription = document.getElementById('room-description').value.trim();
+                
+                if (!roomName) {
+                    showToast('请输入房间名称', 'error');
+                    return;
+                }
+                
+                socket.emit('create_room', {
+                    room_name: roomName,
+                    room_description: roomDescription
+                });
+            }
+            
+            // 加载房间成员
+            function loadRoomMembers(roomName) {
+                socket.emit('get_room_members', { room_name: roomName });
+            }
+            
+            // 更新成员列表
+            function updateMembersList(members) {
+                console.log('Received members list:', members); // 添加调试日志
+                membersList.innerHTML = '';
+                
+                // 显示成员总数
+                onlineCount.textContent = `${members.length} 人在线`;
+                
+                if (members.length === 0) {
+                    // 如果没有成员，显示提示信息
+                    const emptyElement = document.createElement('div');
+                    emptyElement.className = 'text-center text-gray-500 py-4';
+                    emptyElement.textContent = '暂无其他成员在线';
+                    membersList.appendChild(emptyElement);
+                } else {
+                    // 遍历并显示所有成员
+                    members.forEach(member => {
+                        const memberElement = document.createElement('div');
+                        memberElement.className = 'flex items-center p-2 hover:bg-gray-50 rounded-lg transition-all-300';
+                        
+                        // 检查是否是管理员并显示相应标识
+                        const adminBadge = member.is_admin ? 
+                            '<span class="ml-2 text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded">管理员</span>' : '';
+                        
+                        memberElement.innerHTML = `
+                            <div class="w-8 h-8 rounded-full bg-${member.avatar_color} flex items-center justify-center text-white text-xs font-medium">
+                                ${member.nickname ? member.nickname[0] : '?'}
+                            </div>
+                            <div class="ml-2 flex-1 flex items-center">
+                                <p class="text-sm font-medium">${member.nickname || '未知用户'}</p>
+                                ${adminBadge}
+                            </div>
+                            <span class="w-2 h-2 bg-green-500 rounded-full"></span>
+                        `;
+                        
+                        membersList.appendChild(memberElement);
+                    });
+                }
+            }
+            
+            // 显示模态框
+            function showModal() {
+                createRoomModal.classList.remove('hidden');
+                // 添加动画
+                setTimeout(() => {
+                    modalContent.classList.remove('scale-95', 'opacity-0');
+                    modalContent.classList.add('scale-100', 'opacity-100');
+                }, 10);
+            }
+            
+            // 隐藏模态框
+            function hideModal() {
+                modalContent.classList.remove('scale-100', 'opacity-100');
+                modalContent.classList.add('scale-95', 'opacity-0');
+                
+                setTimeout(() => {
+                    createRoomModal.classList.add('hidden');
+                    createRoomForm.reset();
+                    passwordField.classList.add('hidden');
+                }, 300);
+            }
+            
+            // 退出登录
+            async function logout() {
+                try {
+                    const response = await fetch('/api/logout', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        }
+                    });
+                    
+                    const result = await response.json();
+                    if (result.success) {
+                        window.location.href = '/login';
+                    }
+                } catch (error) {
+                    console.error('退出登录失败:', error);
+                }
+            }
+            
+            // 显示连接状态
+            function showConnectionStatus(message, type = 'error') {
+                connectionStatus.innerHTML = `<i class="fa fa-exclamation-circle mr-2"></i>${message}`;
+                connectionStatus.classList.remove('hidden');
+                
+                if (type === 'error') {
+                    connectionStatus.classList.add('bg-red-500');
+                    connectionStatus.classList.remove('bg-green-500');
+                } else {
+                    connectionStatus.classList.add('bg-green-500');
+                    connectionStatus.classList.remove('bg-red-500');
+                }
+            }
+            
+            // 显示提示消息
+            function showToast(message, type = 'info') {
+                // 创建toast元素
+                const toast = document.createElement('div');
+                toast.className = `fixed top-4 right-4 px-4 py-2 rounded-lg text-white text-sm shadow-3d z-50 transform transition-all-300 scale-95 opacity-0`;
+                
+                if (type === 'error') {
+                    toast.classList.add('bg-red-500');
+                } else if (type === 'success') {
+                    toast.classList.add('bg-green-500');
+                } else {
+                    toast.classList.add('bg-blue-500');
+                }
+                
+                toast.textContent = message;
+                document.body.appendChild(toast);
+                
+                // 显示动画
+                setTimeout(() => {
+                    toast.classList.remove('scale-95', 'opacity-0');
+                    toast.classList.add('scale-100', 'opacity-100');
+                }, 10);
+                
+                // 自动关闭
+                setTimeout(() => {
+                    toast.classList.remove('scale-100', 'opacity-100');
+                    toast.classList.add('scale-95', 'opacity-0');
+                    
+                    setTimeout(() => {
+                        document.body.removeChild(toast);
+                    }, 300);
+                }, 3000);
+            }
+            
+            // HTML转义
+            function escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+            
+            // 窗口大小变化处理
+            window.addEventListener('resize', function() {
+                if (window.innerWidth >= 768) {
+                    sidebar.classList.remove('hidden', 'fixed', 'inset-0', 'z-40');
+                    sidebar.classList.add('flex');
+                }
+                
+                if (window.innerWidth >= 1024) {
+                    membersSidebar.classList.remove('hidden', 'block', 'fixed', 'inset-y-0', 'right-0', 'z-40');
+                    membersSidebar.classList.add('block');
+                } else {
+                    membersSidebar.classList.add('hidden');
+                    membersSidebar.classList.remove('block', 'fixed', 'inset-y-0', 'right-0', 'z-40');
+                }
+            });
+        });
+        
+        // 插入文本到输入框的光标位置 - 定义在全局作用域
+        function insertAtCursor(text) {
+            const messageInput = document.getElementById('message-input');
+            if (messageInput) {
+                const startPos = messageInput.selectionStart;
+                const endPos = messageInput.selectionEnd;
+                const scrollTop = messageInput.scrollTop;
+                  
+                messageInput.value = messageInput.value.substring(0, startPos) + text + messageInput.value.substring(endPos);
+                messageInput.focus();
+                messageInput.selectionStart = messageInput.selectionEnd = startPos + text.length;
+                messageInput.scrollTop = scrollTop;
+                
+                // 触发输入事件，更新发送按钮状态和输入状态
+                const inputEvent = new Event('input');
+                messageInput.dispatchEvent(inputEvent);
+            }
+        }
+    </script>
+</body>
+</html>

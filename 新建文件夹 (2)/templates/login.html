@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OODaiP聊天室 - 登录</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    
+    <!-- Tailwind CSS 配置 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#FF6B00',
+                        secondary: '#165DFF',
+                        accent: '#9333EA',
+                        neutral: '#F8FAFC',
+                        dark: '#1E293B'
+                    },
+                    fontFamily: {
+                        fun: ['Inter', 'system-ui', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- 自定义样式 -->
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .text-shadow {
+                text-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            }
+            .bg-gradient-fun {
+                background: linear-gradient(135deg, #FF6B00 0%, #165DFF 100%);
+            }
+            .shadow-3d {
+                box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+            }
+            .shadow-3d-hover {
+                box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+            }
+            .transition-all-300 {
+                transition: all 0.3s ease;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-md">
+        <!-- 登录容器 -->
+        <div class="bg-white rounded-xl shadow-3d overflow-hidden transition-all-300 hover:shadow-3d-hover">
+            <!-- 登录头部 -->
+            <div class="bg-gradient-fun p-6 text-center">
+                <h1 class="text-[clamp(1.5rem,3vw,2rem)] font-fun font-bold text-white text-shadow">
+                    <i class="fa fa-comments mr-2"></i>OODaiP聊天室
+                </h1>
+                <p class="text-white/80 mt-1">连接世界，畅所欲言</p>
+            </div>
+            
+            <!-- 登录表单 -->
+            <div class="p-6">
+                <form id="login-form" class="space-y-4">
+                    <!-- 昵称输入 -->
+                    <div>
+                        <label for="nickname" class="block text-sm font-medium text-gray-700 mb-1">昵称</label>
+                        <div class="relative">
+                            <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
+                                <i class="fa fa-user"></i>
+                            </span>
+                            <input 
+                                type="text" 
+                                id="nickname" 
+                                name="nickname" 
+                                required
+                                class="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all-300 outline-none"
+                                placeholder="请输入昵称"
+                            >
+                        </div>
+                    </div>
+                    
+                    <!-- 密码输入 -->
+                    <div>
+                        <label for="password" class="block text-sm font-medium text-gray-700 mb-1">密码</label>
+                        <div class="relative">
+                            <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
+                                <i class="fa fa-lock"></i>
+                            </span>
+                            <input 
+                                type="password" 
+                                id="password" 
+                                name="password" 
+                                required
+                                class="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all-300 outline-none"
+                                placeholder="请输入密码"
+                            >
+                        </div>
+                        <p class="text-xs text-gray-500 mt-1">固定密码：123456</p>
+                    </div>
+                    
+                    <!-- 服务器选择 -->
+                    <div>
+                        <label for="server" class="block text-sm font-medium text-gray-700 mb-1">选择服务器</label>
+                        <div class="relative">
+                            <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
+                                <i class="fa fa-server"></i>
+                            </span>
+                            <select 
+                                id="server" 
+                                name="server" 
+                                required
+                                class="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all-300 outline-none appearance-none bg-white"
+                            >
+                                <option value="" disabled selected>请选择服务器</option>
+                                {% for server in servers %}
+                                    <option value="{{ server.id }}">{{ server.name }}</option>
+                                {% endfor %}
+                            </select>
+                            <span class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-gray-400">
+                                <i class="fa fa-chevron-down"></i>
+                            </span>
+                        </div>
+                    </div>
+                    
+                    <!-- 错误信息显示 -->
+                    <div id="error-message" class="hidden text-red-500 text-sm"></div>
+                    
+                    <!-- 登录按钮 -->
+                    <button 
+                        type="submit" 
+                        id="login-button"
+                        class="w-full bg-primary hover:bg-primary/90 text-white font-medium py-3 px-4 rounded-lg transition-all-300 focus:ring-2 focus:ring-primary/50 focus:outline-none"
+                    >
+                        <i class="fa fa-sign-in mr-2"></i>登录
+                    </button>
+                </form>
+                
+                <!-- 底部装饰 -->
+                <div class="mt-6 text-center text-gray-500 text-sm">
+                    <p>&copy; 2024 OODaiP聊天室 - 连接世界，畅所欲言</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 登录逻辑 -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const loginForm = document.getElementById('login-form');
+            const errorMessage = document.getElementById('error-message');
+            const loginButton = document.getElementById('login-button');
+            
+            loginForm.addEventListener('submit', async function(e) {
+                e.preventDefault();
+                
+                // 隐藏之前的错误信息
+                errorMessage.classList.add('hidden');
+                
+                // 获取表单数据
+                const nickname = document.getElementById('nickname').value.trim();
+                const password = document.getElementById('password').value;
+                const server = document.getElementById('server').value;
+                
+                // 表单验证
+                if (!nickname || !password || !server) {
+                    showError('请填写所有必填字段');
+                    return;
+                }
+                
+                // 禁用按钮防止重复提交
+                loginButton.disabled = true;
+                loginButton.innerHTML = '<i class="fa fa-spinner fa-spin mr-2"></i>登录中...';
+                
+                try {
+                    // 发送登录请求
+                    const response = await fetch('/api/login', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            nickname: nickname,
+                            password: password,
+                            server: server
+                        })
+                    });
+                    
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        // 登录成功，跳转到聊天页面
+                        window.location.href = '/';
+                    } else {
+                        // 显示错误信息
+                        showError(result.message || '登录失败，请重试');
+                    }
+                } catch (error) {
+                    console.error('登录错误:', error);
+                    showError('网络错误，请检查网络连接后重试');
+                } finally {
+                    // 恢复按钮状态
+                    loginButton.disabled = false;
+                    loginButton.innerHTML = '<i class="fa fa-sign-in mr-2"></i>登录';
+                }
+            });
+            
+            function showError(message) {
+                errorMessage.textContent = message;
+                errorMessage.classList.remove('hidden');
+                // 添加动画效果
+                errorMessage.classList.add('animate-shake');
+                setTimeout(() => {
+                    errorMessage.classList.remove('animate-shake');
+                }, 500);
+            }
+            
+            // 添加输入框交互效果
+            const inputs = loginForm.querySelectorAll('input, select');
+            inputs.forEach(input => {
+                input.addEventListener('focus', () => {
+                    errorMessage.classList.add('hidden');
+                });
+            });
+        });
+    </script>
+</body>
+</html>
